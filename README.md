@@ -1,2 +1,2 @@
 # FairShare
-digital auto-rotating chore chart for multi-person households
+digital automated chore chart for multi-person households
