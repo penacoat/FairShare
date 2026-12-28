@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /households/{householdId} {
+      function isMember() {
+        return request.auth != null
+            && request.auth.uid in resource.data.memberUids;
+      }
+
+      // Someone who knows the current invite code may add only themselves.
+      function isJoining() {
+        let uid = request.auth.uid;
+        let before = resource.data;
+        let after = request.resource.data;
+        return request.auth != null
+            && !(uid in before.memberUids)
+            && after.diff(before).affectedKeys()
+                 .hasOnly(['memberUids', 'members', 'joinProof'])
+            && after.joinProof.uid == uid
+            && after.joinProof.code == before.inviteCode
+            && after.memberUids == before.memberUids.concat([uid])
+            && after.members.size() == before.members.size() + 1
+            && after.members.hasAll(before.members);
+      }
+
+      allow read, delete: if isMember();
+      allow create: if request.auth != null
+          && request.resource.data.memberUids == [request.auth.uid];
+      allow update: if isMember() || isJoining();
+    }
+
+    // Maps an invite code to a household. Codes can be looked up one at a time
+    // but never listed.
+    match /inviteCodes/{code} {
+      allow get: if request.auth != null;
+      allow create: if request.auth != null
+          && request.auth.uid in getAfter(/databases/$(database)/documents/households/$(request.resource.data.householdId)).data.memberUids
+          && getAfter(/databases/$(database)/documents/households/$(request.resource.data.householdId)).data.inviteCode == code;
+      allow delete: if request.auth != null
+          && request.auth.uid in get(/databases/$(database)/documents/households/$(resource.data.householdId)).data.memberUids;
+    }
+  }
+}
